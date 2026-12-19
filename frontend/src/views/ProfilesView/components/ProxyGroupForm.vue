@@ -5,20 +5,25 @@ import { useI18n } from 'vue-i18n'
 import { GroupsTypeOptions, StrategyOptions, BuiltInOutbound } from '@/constant/kernel'
 import { ProxyGroup } from '@/enums/kernel'
 import { useSubscribesStore } from '@/stores'
+import { getChainProxyName } from '@/utils'
 
 type GroupsType = App.Profile['proxyGroupsConfig']
+type ChainsType = NonNullable<App.Profile['chainsConfig']>
 
 interface Props {
   group: GroupsType[number]
   groups: GroupsType
+  chains?: ChainsType
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  chains: () => [],
+})
 const { group } = toRefs(props)
 
 const { t } = useI18n()
 const subscribesStore = useSubscribesStore()
-const expandedSet = ref<Set<string>>(new Set(['Built-In', 'Subscribes']))
+const expandedSet = ref<Set<string>>(new Set(['Built-In', 'Chain', 'Subscribes']))
 
 const proxyGroups = [
   {
@@ -29,6 +34,24 @@ const proxyGroups = [
       ...props.groups.map(({ id, name, type }) => ({ id, name, type })),
     ],
   },
+  ...(props.chains.filter((c) => c.enable).length > 0
+    ? [
+        {
+          id: 'Chain',
+          name: 'kernel.proxyGroups.chains',
+          proxies: props.chains
+            .filter((c) => c.enable)
+            .map((c) => {
+              const exit = c.hops[c.hops.length - 1]
+              return {
+                id: c.id,
+                name: exit?.name ? getChainProxyName(c, exit.name) : c.name || c.id,
+                type: 'Chain',
+              }
+            }),
+        },
+      ]
+    : []),
   {
     id: 'Subscribes',
     name: 'kernel.proxyGroups.subscriptions',

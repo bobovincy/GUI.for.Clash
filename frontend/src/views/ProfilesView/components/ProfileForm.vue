@@ -10,6 +10,7 @@ import Button from '@/components/Button/index.vue'
 import Dropdown from '@/components/Dropdown/index.vue'
 
 import AdvancedConfig from './AdvancedConfig.vue'
+import ChainsConfig from './ChainsConfig.vue'
 import DnsConfig from './DnsConfig.vue'
 import GeneralConfig from './GeneralConfig.vue'
 import MixinAndScript from './MixinAndScriptConfig.vue'
@@ -30,8 +31,9 @@ enum Step {
   Dns = 3,
   Sniffer = 4,
   Group = 5,
-  Rules = 6,
-  MixinScript = 7,
+  Chains = 6,
+  Rules = 7,
+  MixinScript = 8,
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -42,6 +44,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { t } = useI18n()
 const groupsRef = useTemplateRef<typeof ProxyGroupsConfig>('groupsRef')
+const chainsRef = useTemplateRef<typeof ChainsConfig>('chainsRef')
 const rulesRef = useTemplateRef<typeof RulesConfig>('rulesRef')
 const profilesStore = useProfilesStore()
 const [showAdvancedSetting, toggleAdvancedSetting] = useBool(false)
@@ -56,6 +59,7 @@ const stepItems = [
   { title: 'profile.step.dns' },
   { title: 'profile.step.sniffer' },
   { title: 'profile.step.groups' },
+  { title: 'profile.step.chains' },
   { title: 'profile.step.rules' },
   { title: 'profile.step.mixin-script' },
 ]
@@ -96,6 +100,7 @@ const handleSave = async () => {
 const handleAdd = () => {
   const map: Record<number, Ref> = {
     [Step.Group]: groupsRef,
+    [Step.Chains]: chainsRef,
     [Step.Rules]: rulesRef,
   }
   map[currentStep.value]!.value.handleAdd()
@@ -114,6 +119,9 @@ if (props.id) {
   const p = profilesStore.getProfileById(props.id)
   if (p) {
     profile.value = deepClone(p)
+    if (!Array.isArray(profile.value.chainsConfig)) {
+      profile.value.chainsConfig = []
+    }
   }
 }
 
@@ -162,7 +170,7 @@ const modalSlots = {
       type: 'text',
       icon: 'add',
       style: {
-        display: [Step.Group, Step.Rules].includes(currentStep.value) ? '' : 'none',
+        display: [Step.Group, Step.Chains, Step.Rules].includes(currentStep.value) ? '' : 'none',
       },
       onClick: handleAdd,
     }),
@@ -248,7 +256,19 @@ defineExpose({ modalSlots })
     </div>
 
     <div v-if="currentStep === Step.Group">
-      <ProxyGroupsConfig ref="groupsRef" v-model="profile.proxyGroupsConfig" />
+      <ProxyGroupsConfig
+        ref="groupsRef"
+        v-model="profile.proxyGroupsConfig"
+        :chains="profile.chainsConfig || []"
+      />
+    </div>
+
+    <div v-if="currentStep === Step.Chains">
+      <ChainsConfig
+        ref="chainsRef"
+        v-model="profile.chainsConfig"
+        :groups="profile.proxyGroupsConfig"
+      />
     </div>
 
     <div v-if="currentStep === Step.Rules">

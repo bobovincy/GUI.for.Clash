@@ -40,6 +40,7 @@ const menuList: App.Menu[] = [
   'profile.step.dns',
   'profile.step.sniffer',
   'profile.step.groups',
+  'profile.step.chains',
   'profile.step.rules',
   'profile.step.mixin-script',
 ].map((v, i) => {

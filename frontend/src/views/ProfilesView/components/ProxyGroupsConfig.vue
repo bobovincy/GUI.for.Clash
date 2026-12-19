@@ -12,6 +12,15 @@ import ProxyGroupForm from './ProxyGroupForm.vue'
 import ProxyGroupSort from './ProxyGroupSort.vue'
 
 type GroupsType = App.Profile['proxyGroupsConfig']
+type ChainsType = NonNullable<App.Profile['chainsConfig']>
+
+interface Props {
+  chains?: ChainsType
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  chains: () => [],
+})
 
 const groups = defineModel<GroupsType>({ default: () => [] })
 
@@ -54,6 +63,9 @@ const handleClearGroup = async (g: GroupsType[0]) => {
       }
       return groups.value.some((v) => v.id === id)
     }
+    if (type === 'Chain') {
+      return props.chains.some((v) => v.id === id)
+    }
     const sub = subscribesStore.getSubscribeById(type)
     if (!sub) return false
     return sub.proxies.some((v) => v.id === id)
@@ -82,7 +94,7 @@ const openGroupModal = (group: GroupsType[number], index: number) => {
       })
     },
   })
-  m.setContent(ProxyGroupForm, { group: draft.value, groups: groups.value }).open()
+  m.setContent(ProxyGroupForm, { group: draft.value, groups: groups.value, chains: props.chains }).open()
 }
 
 const handleEditGroup = (index: number) => openGroupModal(groups.value[index]!, index)
@@ -94,6 +106,9 @@ const hasLost = (g: GroupsType[0]) => {
         return false
       }
       return groups.value.every((v) => v.id !== id)
+    }
+    if (type === 'Chain') {
+      return props.chains.every((v) => v.id !== id || !v.enable)
     }
 
     const sub = subscribesStore.getSubscribeById(type)

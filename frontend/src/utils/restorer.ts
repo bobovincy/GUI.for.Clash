@@ -62,6 +62,7 @@ export const restoreProfile = (
     tunConfig: TunConfigDefaults(),
     sniffer: SnifferDefaults(),
     proxyGroupsConfig: [],
+    chainsConfig: [],
     rulesConfig: [
       {
         id: RuleType.InsertionPoint,

@@ -11,7 +11,7 @@ import {
 } from '@/constant/kernel'
 import { RulesetBehavior, RulesetFormat, RuleType } from '@/enums/kernel'
 import { useRulesetsStore } from '@/stores'
-import { deepClone, sampleID, generateRule, message } from '@/utils'
+import { deepClone, sampleID, generateRule, getChainProxyName, message } from '@/utils'
 
 interface Props {
   proxyGroups: App.Profile['proxyGroupsConfig']
@@ -40,9 +40,20 @@ const fields = ref<App.Profile['rulesConfig'][number]>({
   'ruleset-interval': 0,
 })
 
+const chainNameMap = computed(() => {
+  const map: Record<string, string> = {}
+  for (const c of props.profile.chainsConfig || []) {
+    if (!c.enable) continue
+    const exit = c.hops[c.hops.length - 1]
+    map[c.id] = exit?.name ? getChainProxyName(c, exit.name) : c.name || c.id
+  }
+  return map
+})
+
 const proxyOptions = computed(() => [
   ...BuiltInOutbound.map((v) => ({ label: v, value: v })),
   ...props.proxyGroups.map(({ id, name }) => ({ label: name, value: id })),
+  ...Object.entries(chainNameMap.value).map(([id, name]) => ({ label: name, value: id })),
 ])
 
 const supportNoResolve = computed(() =>
@@ -141,6 +152,7 @@ const handleUseRuleset = (ruleset: App.RuleSet) => {
 
 const hasLost = (r: App.Profile['rulesConfig'][0]) => {
   if (BuiltInOutbound.includes(r.proxy)) return false
+  if (chainNameMap.value[r.proxy]) return false
   return !props.profile.proxyGroupsConfig.find((v) => v.id === r.proxy)
 }
 
@@ -187,7 +199,7 @@ const showLost = () => message.warn('kernel.rules.notFound')
           <span v-if="notSupport(r)" class="warn cursor-pointer" @click="showNotSupport">
             [ ! ]
           </span>
-          {{ generateRule(r, profile.proxyGroupsConfig) }}
+          {{ generateRule(r, profile.proxyGroupsConfig, chainNameMap) }}
         </div>
         <div class="ml-auto">
           <Button icon="edit" type="text" size="small" @click="handleEditRule(index)" />

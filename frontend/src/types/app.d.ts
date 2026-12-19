@@ -427,6 +427,18 @@ declare namespace App {
       hidden: boolean
       icon: string
     }[]
+    chainsConfig?: {
+      id: string
+      name: string
+      enable: boolean
+      hops: {
+        type: 'proxy' | 'group'
+        subId?: string
+        id: string
+        name: string
+      }[]
+      skipCertVerify?: boolean
+    }[]
     rulesConfig: {
       id: string
       enable: boolean

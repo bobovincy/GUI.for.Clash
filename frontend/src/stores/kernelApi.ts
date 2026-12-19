@@ -330,9 +330,13 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
 
   eventBus.on('subscriptionChange', ({ id }) => {
     if (running.value && profilesStore.currentProfile) {
-      const inUse = profilesStore.currentProfile.proxyGroupsConfig.some(
-        (group) => group.use.includes(id) || group.proxies.some((proxy) => proxy.type === id),
-      )
+      const inUse =
+        profilesStore.currentProfile.proxyGroupsConfig.some(
+          (group) => group.use.includes(id) || group.proxies.some((proxy) => proxy.type === id),
+        ) ||
+        (profilesStore.currentProfile.chainsConfig || []).some(
+          (chain) => chain.enable && chain.hops.some((hop) => hop.type === 'proxy' && hop.subId === id),
+        )
       if (inUse) {
         needRestart.value = true
       }
@@ -342,11 +346,17 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   eventBus.on('subscriptionsChange', () => {
     if (running.value && profilesStore.currentProfile) {
       const enabledSubs = subscribesStore.subscribes.flatMap((v) => (v.disabled ? [] : v.id))
-      const inUse = profilesStore.currentProfile.proxyGroupsConfig.some(
-        (group) =>
-          group.use.some((sub) => enabledSubs.includes(sub)) ||
-          group.proxies.some((proxy) => enabledSubs.includes(proxy.type)),
-      )
+      const inUse =
+        profilesStore.currentProfile.proxyGroupsConfig.some(
+          (group) =>
+            group.use.some((sub) => enabledSubs.includes(sub)) ||
+            group.proxies.some((proxy) => enabledSubs.includes(proxy.type)),
+        ) ||
+        (profilesStore.currentProfile.chainsConfig || []).some(
+          (chain) =>
+            chain.enable &&
+            chain.hops.some((hop) => hop.type === 'proxy' && hop.subId && enabledSubs.includes(hop.subId)),
+        )
       if (inUse) {
         needRestart.value = true
       }

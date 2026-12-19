@@ -19,6 +19,10 @@ import {
   buildSmartRegExp,
   GetRequestProxy,
   migrateSubscribes,
+  parseProxiesFromUris,
+  parseProxiesInput,
+  ensureUniqueProxyNames,
+  rewriteSubProxyPrefix,
 } from '@/utils'
 
 export const useSubscribesStore = defineStore('subscribes', () => {
@@ -36,7 +40,16 @@ export const useSubscribesStore = defineStore('subscribes', () => {
     return WriteFile(SubscribesFilePath, stringifyNoFolding(s))
   }
 
+  const ensureManualFile = async (s: App.Subscription) => {
+    if (s.type !== 'Manual') return
+    const existing = await ignoredError(ReadFile, s.path)
+    if (existing === undefined || existing === null) {
+      await WriteFile(s.path, stringifyNoFolding({ proxies: [] }))
+    }
+  }
+
   const addSubscribe = async (s: App.Subscription) => {
+    await ensureManualFile(s)
     subscribes.value.push(s)
     try {
       await saveSubscribes()
@@ -87,7 +100,8 @@ export const useSubscribesStore = defineStore('subscribes', () => {
     let proxies: Record<string, any>[] = []
 
     if (s.type === 'Manual') {
-      body = await ReadFile(s.path)
+      await ensureManualFile(s)
+      body = (await ignoredError(ReadFile, s.path)) || stringifyNoFolding({ proxies: [] })
     }
 
     if (s.type === 'File') {
@@ -130,7 +144,7 @@ export const useSubscribesStore = defineStore('subscribes', () => {
 
     if (isValidSubYAML(body)) {
       config = parse(body) as Record<string, any>
-      proxies = config.proxies
+      proxies = Array.isArray(config.proxies) ? config.proxies : []
       haveRules = !!config.rules
       if (haveRules) {
         proxies.forEach((proxy, index) => {
@@ -138,10 +152,16 @@ export const useSubscribesStore = defineStore('subscribes', () => {
           NameIdMap[proxy.name] = proxy.__tmp__id__
         })
       }
-    } else if (isValidBase64(body)) {
-      proxies = [{ base64: body }]
     } else {
-      throw 'Not a valid subscription data'
+      const uriProxies = parseProxiesFromUris(body)
+      if (uriProxies.length > 0) {
+        proxies = uriProxies
+      } else if (isValidBase64(body)) {
+        const decodedProxies = parseProxiesInput(body)
+        proxies = decodedProxies.length > 0 ? decodedProxies : [{ base64: body }]
+      } else {
+        throw 'Not a valid subscription data'
+      }
     }
 
     const pluginStore = usePluginsStore()
@@ -166,9 +186,7 @@ export const useSubscribesStore = defineStore('subscribes', () => {
       })
 
       if (s.proxyPrefix) {
-        proxies.forEach((v) => {
-          v.name = v.name.startsWith(s.proxyPrefix) ? v.name : s.proxyPrefix + v.name
-        })
+        rewriteSubProxyPrefix(proxies, s.proxyPrefix)
       }
     }
 
@@ -274,6 +292,72 @@ export const useSubscribesStore = defineStore('subscribes', () => {
     return result.flatMap((v) => (v.ok && v.value) || [])
   }
 
+  const importNodes = async (
+    input: string,
+    options: { targetSubscribeId?: string; newSubscribeName?: string } = {},
+  ) => {
+    const parsed = parseProxiesInput(input)
+    if (parsed.length === 0) {
+      throw 'No valid proxy nodes found'
+    }
+
+    let target: App.Subscription | undefined
+    let isNew = false
+
+    if (options.targetSubscribeId) {
+      target = getSubscribeById(options.targetSubscribeId)
+      if (!target) throw 'Target subscription not found'
+    } else if (options.newSubscribeName) {
+      target = getSubscribeTemplate(options.newSubscribeName)
+      target.type = 'Manual'
+      target.url = ''
+      isNew = true
+    } else {
+      target = subscribes.value.find((v) => v.type === 'Manual')
+      if (!target) {
+        target = getSubscribeTemplate('Local Nodes')
+        target.type = 'Manual'
+        target.url = ''
+        isNew = true
+      }
+    }
+
+    const existingContent = await ignoredError(ReadFile, target.path)
+    const existingParsed = existingContent ? (parse(existingContent) as Record<string, any>) : null
+    const existingProxies: Record<string, any>[] = Array.isArray(existingParsed?.proxies)
+      ? existingParsed.proxies
+      : []
+
+    const dedupedNew = ensureUniqueProxyNames(
+      parsed,
+      existingProxies.map((p) => String(p.name || '')),
+    )
+    const mergedProxies = [...existingProxies, ...dedupedNew]
+
+    await WriteFile(target.path, stringifyNoFolding({ proxies: mergedProxies }))
+
+    const updated: App.Subscription = {
+      ...target,
+      updateTime: Date.now(),
+      proxies: [
+        ...target.proxies,
+        ...dedupedNew.map((p) => ({
+          id: sampleID(),
+          name: p.name,
+          type: p.type,
+        })),
+      ],
+    }
+
+    if (isNew) {
+      await addSubscribe(updated)
+    } else {
+      await editSubscribe(updated.id, updated)
+    }
+
+    return { subscribe: updated, addedCount: dedupedNew.length }
+  }
+
   const getSubscribeById = (id: string) => subscribes.value.find((v) => v.id === id)
 
   const getSubscribeTemplate = (name = '', options: { url?: string } = {}): App.Subscription => {
@@ -324,6 +408,7 @@ export const useSubscribesStore = defineStore('subscribes', () => {
     updateSubscribes,
     getSubscribeById,
     importSubscribe,
+    importNodes,
     getSubscribeTemplate,
   }
 })

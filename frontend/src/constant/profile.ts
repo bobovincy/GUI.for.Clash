@@ -450,3 +450,7 @@ export const MixinConfigDefaults = (): App.Profile['mixinConfig'] => {
 export const ScriptConfigDefaults = (): App.Profile['scriptConfig'] => {
   return { code: `const onGenerate = async (config) => {\n  return config\n}` }
 }
+
+export const ChainsConfigDefaults = (): NonNullable<App.Profile['chainsConfig']> => {
+  return []
+}

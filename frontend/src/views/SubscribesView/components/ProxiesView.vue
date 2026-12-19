@@ -14,6 +14,8 @@ import {
   message,
   buildSmartRegExp,
   modal,
+  parseProxiesInput,
+  ensureUniqueProxyNames,
 } from '@/utils'
 
 import Button from '@/components/Button/index.vue'
@@ -159,7 +161,7 @@ const handleSave = async () => {
 const handleAdd = async () => {
   const text = ref('')
   const m = modal({
-    title: 'common.edit',
+    title: 'subscribes.proxies.add',
     cancelText: 'common.close',
     onOk: () => onEditEnd('', text.value),
   })
@@ -168,6 +170,7 @@ const handleAdd = async () => {
       h(CodeEditor, {
         lang: 'yaml',
         editable: true,
+        placeholder: t('subscribes.proxies.addPlaceholder'),
         modelValue: '',
         'onUpdate:modelValue'(val) {
           text.value = val
@@ -178,14 +181,9 @@ const handleAdd = async () => {
 }
 
 const onEditEnd = async (id: string, text: string) => {
-  let proxy: any
-  try {
-    proxy = parse(text)
-
-    if (typeof proxy !== 'object') throw 'wrong format'
-  } catch (error) {
-    console.log(error)
-    message.error(error)
+  const parsedProxies = parseProxiesInput(text)
+  if (parsedProxies.length === 0) {
+    message.error('subscribes.proxies.invalidFormat')
     return false
   }
 
@@ -194,19 +192,29 @@ const onEditEnd = async (id: string, text: string) => {
   const allFieldsProxiesIdx = allFieldsProxies.value.findIndex((v: any) => v.name === id)
   const subProxiesIdx = sub.value.proxies.findIndex((v) => v.name === id)
 
-  if (allFieldsProxiesIdx !== -1 && subProxiesIdx !== -1) {
-    allFieldsProxies.value.splice(allFieldsProxiesIdx, 1, proxy)
+  if (id && allFieldsProxiesIdx !== -1 && subProxiesIdx !== -1) {
+    const proxy = parsedProxies[0]!
+    const otherNames = allFieldsProxies.value
+      .filter((_: any, idx: number) => idx !== allFieldsProxiesIdx)
+      .map((v: any) => String(v.name || ''))
+    const [deduped] = ensureUniqueProxyNames([proxy], otherNames)
+    allFieldsProxies.value.splice(allFieldsProxiesIdx, 1, deduped)
     sub.value.proxies.splice(subProxiesIdx, 1, {
       ...sub.value.proxies[subProxiesIdx]!,
-      name: proxy.name,
+      name: deduped!.name,
+      type: deduped!.type,
     })
   } else {
-    allFieldsProxies.value.push(proxy)
-    sub.value.proxies.push({
-      id: sampleID(),
-      name: proxy.name,
-      type: proxy.type,
-    })
+    const existingNames = allFieldsProxies.value.map((v: any) => String(v.name || ''))
+    const dedupedList = ensureUniqueProxyNames(parsedProxies, existingNames)
+    for (const proxy of dedupedList) {
+      allFieldsProxies.value.push(proxy)
+      sub.value.proxies.push({
+        id: sampleID(),
+        name: proxy.name,
+        type: proxy.type,
+      })
+    }
   }
 }
 

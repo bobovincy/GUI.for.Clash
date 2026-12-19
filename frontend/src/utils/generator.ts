@@ -4,11 +4,12 @@ import { ReadFile, WriteFile } from '@/bridge'
 import { BuiltInOutbound, CoreConfigFilePath } from '@/constant/kernel'
 import { ProxyGroup, RuleType } from '@/enums/kernel'
 import { useSubscribesStore, useRulesetsStore, usePluginsStore } from '@/stores'
-import { deepClone, APP_TITLE, deepAssign, stringifyNoFolding } from '@/utils'
+import { deepClone, APP_TITLE, deepAssign, stringifyNoFolding, resolveProxyConfigWithChains } from '@/utils'
 
 export const generateRule = (
   rule: App.Profile['rulesConfig'][0],
   proxyGruoups?: App.Profile['proxyGroupsConfig'],
+  chainNameMap?: Record<string, string>,
 ) => {
   const {
     type,
@@ -46,6 +47,9 @@ export const generateRule = (
       proxyStr = group.name
     }
   }
+  if (chainNameMap && chainNameMap[proxy]) {
+    proxyStr = chainNameMap[proxy]!
+  }
 
   ruleStr += ',' + proxyStr
 
@@ -66,58 +70,82 @@ export const generateRule = (
   return ruleStr
 }
 
-type ProxiesType = { type: string; name: string }
-
-export const generateProxies = async (groups: App.Profile['proxyGroupsConfig']) => {
+export const generateProxiesWithMeta = async (
+  groups: App.Profile['proxyGroupsConfig'],
+  chains: App.Profile['chainsConfig'] = [],
+) => {
   const subscribesStore = useSubscribesStore()
 
-  const subIDsMap = new Set(
-    groups.reduce(
-      (p, c) => [
-        ...p,
-        ...c.proxies.filter(({ type }) => type !== 'Built-In').map(({ type }) => type),
-      ],
-      [] as string[],
-    ),
-  )
+  const subIDsSet = new Set<string>()
+  groups.forEach((c) => {
+    c.proxies
+      .filter(({ type }) => type !== 'Built-In' && type !== 'Chain')
+      .forEach(({ type }) => subIDsSet.add(type))
+  })
+  chains.forEach((chain) => {
+    if (!chain.enable) return
+    chain.hops.forEach((hop) => {
+      if (hop.type === 'proxy' && hop.subId) {
+        subIDsSet.add(hop.subId)
+      }
+    })
+  })
 
-  const proxyMap: Record<string, ProxiesType[]> = {}
+  const proxyMap: Record<string, Record<string, any>[]> = {}
+  const subNameMap: Record<string, string> = {}
 
-  for (const subID of subIDsMap) {
+  const loadSub = async (subID: string) => {
+    if (proxyMap[subID]) return
     const sub = subscribesStore.getSubscribeById(subID)
     if (sub) {
+      subNameMap[sub.id] = sub.name
       try {
         const subStr = await ReadFile(sub.path)
-        const { proxies = [] } = parse(subStr)
-        proxyMap[sub.id] = proxies
+        const { proxies = [] } = parse(subStr) || {}
+        proxyMap[sub.id] = Array.isArray(proxies) ? proxies : []
       } catch (error) {
         console.log(error)
+        proxyMap[sub.id] = []
       }
     }
   }
 
-  const proxies = groups.reduce((p, c) => [...p, ...c.proxies], [] as ProxiesType[])
+  for (const subID of subIDsSet) {
+    await loadSub(subID)
+  }
 
-  const proxiesList: any = []
-
-  proxies.forEach(({ type, name }) => {
-    if (proxyMap[type]) {
-      const proxy = proxyMap[type].find((v) => v.name === name)
-      if (proxy) {
-        const isExist = proxiesList.find((v: any) => v.name === proxy.name)
-        !isExist && proxiesList.push(proxy)
-        // TODO: Handle proxy with the same name
-        // No processing required, can be implemented using proxy prefixes
-      }
+  // If any loaded proxy uses dialer-proxy, load remaining subscriptions so cross-sub entry nodes can be resolved
+  const hasDialerProxy = Object.values(proxyMap).some((list) =>
+    list.some((p) => typeof p['dialer-proxy'] === 'string' && p['dialer-proxy'].trim()),
+  )
+  if (hasDialerProxy) {
+    for (const sub of subscribesStore.subscribes) {
+      await loadSub(sub.id)
     }
-  })
+  }
 
-  return proxiesList
+  return resolveProxyConfigWithChains({
+    groups,
+    chains,
+    proxyMap,
+    subNameMap,
+    builtInOutbounds: BuiltInOutbound,
+  })
+}
+
+export const generateProxies = async (
+  groups: App.Profile['proxyGroupsConfig'],
+  chains: App.Profile['chainsConfig'] = [],
+) => {
+  const { proxies } = await generateProxiesWithMeta(groups, chains)
+  return proxies
 }
 
 export const generateProxyGroup = (
   proxyGruoup: App.Profile['proxyGroupsConfig'][0],
   groups: App.Profile['proxyGroupsConfig'],
+  proxyNameOverrides: Record<string, string> = {},
+  chainNameMap: Record<string, string> = {},
 ) => {
   const {
     type,
@@ -143,16 +171,24 @@ export const generateProxyGroup = (
   }
 
   if (proxies.length !== 0) {
-    group.proxies = proxies.map((v) => {
-      if (BuiltInOutbound.includes(v.id)) {
-        return v.name
-      }
-      const group = groups.find((vv) => vv.id === v.id)
-      if (group) {
-        return group.name
-      }
-      return v.name
-    })
+    const resolvedProxies = proxies
+      .map((v) => {
+        if (BuiltInOutbound.includes(v.id)) {
+          return v.name
+        }
+        if (v.type === 'Chain') {
+          return chainNameMap[v.id] || ''
+        }
+        const group = groups.find((vv) => vv.id === v.id)
+        if (group) {
+          return group.name
+        }
+        return proxyNameOverrides[`${v.type}::${v.name}`] || v.name
+      })
+      .filter(Boolean)
+    if (resolvedProxies.length !== 0) {
+      group.proxies = resolvedProxies
+    }
   }
 
   if (type === ProxyGroup.Select) {
@@ -343,10 +379,13 @@ export const generateConfig = async (originalProfile: App.Profile) => {
     delete config.sniffer.sniff.QUIC
   }
 
-  config['proxies'] = await generateProxies(profile.proxyGroupsConfig)
+  const { proxies: resolvedProxies, proxyNameOverrides, chainNameMap } =
+    await generateProxiesWithMeta(profile.proxyGroupsConfig, profile.chainsConfig || [])
+
+  config['proxies'] = resolvedProxies
 
   config['proxy-groups'] = profile.proxyGroupsConfig.map((proxyGruoup) =>
-    generateProxyGroup(proxyGruoup, profile.proxyGroupsConfig),
+    generateProxyGroup(proxyGruoup, profile.proxyGroupsConfig, proxyNameOverrides, chainNameMap),
   )
 
   const global = config['proxy-groups'].find((v: Recordable) => v.name === 'GLOBAL')
@@ -365,7 +404,7 @@ export const generateConfig = async (originalProfile: App.Profile) => {
         !([RuleType.Geosite, RuleType.Geoip] as App.RuleType[]).includes(type)
       )
     })
-    .map((rule) => generateRule(rule, profile.proxyGroupsConfig))
+    .map((rule) => generateRule(rule, profile.proxyGroupsConfig, chainNameMap))
 
   // step 2
   const pluginsStore = usePluginsStore()

@@ -75,6 +75,7 @@ export const useProfilesStore = defineStore('profiles', () => {
       tunConfig: Defaults.TunConfigDefaults(),
       dnsConfig: Defaults.DnsConfigDefaults(),
       proxyGroupsConfig: Defaults.ProxyGroupsConfigDefaults(),
+      chainsConfig: Defaults.ChainsConfigDefaults(),
       rulesConfig: Defaults.RulesConfigDefaults(),
       sniffer: Defaults.SnifferDefaults(),
       mixinConfig: Defaults.MixinConfigDefaults(),

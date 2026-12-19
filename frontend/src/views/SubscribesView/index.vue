@@ -16,6 +16,7 @@ import {
   modal,
 } from '@/utils'
 
+import ImportNodesForm from './components/ImportNodesForm.vue'
 import ProxiesEditor from './components/ProxiesEditor.vue'
 import ProxiesView from './components/ProxiesView.vue'
 import SubscribeForm from './components/SubscribeForm.vue'
@@ -138,6 +139,14 @@ const handleShowSubForm = (id?: string) => {
   m.setContent(SubscribeForm, { id }).open()
 }
 
+const handleShowImportNodes = () => {
+  const m = modal({
+    title: 'subscribes.importNodesTitle',
+    minWidth: '70',
+  })
+  m.setContent(ImportNodesForm).open()
+}
+
 const handleUpdateSubs = async () => {
   try {
     await subscribeStore.updateSubscribes()
@@ -203,7 +212,10 @@ const onSortUpdate = debounce(subscribeStore.saveSubscribes, 1000)
             <Button type="link" @click="handleShowSubForm()">{{ t('common.add') }}</Button>
           </template>
         </I18nT>
-        <div class="flex items-center">
+        <div class="flex items-center gap-8 mt-8">
+          <Button type="primary" size="small" @click="handleShowImportNodes">
+            {{ t('subscribes.importNodes') }}
+          </Button>
           <CustomAction :actions="appStore.customActions.subscriptions_header" />
         </div>
       </template>
@@ -226,6 +238,9 @@ const onSortUpdate = debounce(subscribeStore.saveSubscribes, 1000)
       @click="handleUpdateSubs"
     >
       {{ t('common.updateAll') }}
+    </Button>
+    <Button type="link" class="ml-8" @click="handleShowImportNodes">
+      {{ t('subscribes.importNodes') }}
     </Button>
     <Button type="primary" icon="add" class="ml-16" @click="handleShowSubForm()">
       {{ t('common.add') }}
